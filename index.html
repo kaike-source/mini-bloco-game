@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mini Bloco</title>
+<meta name="claude:search" content="Jogo de blocos em primeira pessoa, parecido com Minecraft em versão básica. Ande por um mundo quadrado, quebre árvores e pedras, colete madeira e pedra e coloque blocos. Funciona no celular com toques.">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#87ceeb;touch-action:none;font:600 14px system-ui,sans-serif;color:#fff;-webkit-user-select:none;user-select:none}
+canvas{display:block;width:100%;height:100%}
+.hud{position:fixed;text-shadow:0 1px 3px #000;pointer-events:none}
+#cross{left:50%;top:50%;width:20px;height:20px;margin:-10px}
+#cross:before,#cross:after{content:"";position:absolute;background:#fffd;box-shadow:0 0 2px #000}
+#cross:before{left:9px;top:2px;width:2px;height:16px}#cross:after{top:9px;left:2px;height:2px;width:16px}
+#obj{top:calc(8px + env(safe-area-inset-top,0px));left:8px;max-width:calc(100% - 175px);background:#0007;padding:6px 10px;border-radius:8px}
+#bar{bottom:calc(8px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;width:94vw;gap:4px;pointer-events:auto}
+#pan{position:fixed;inset:0;background:#000d;overflow:auto;padding:calc(12px + env(safe-area-inset-top,0px)) 16px;display:flex;flex-direction:column;gap:8px;align-items:center}#pan[hidden]{display:none}#pan button{width:100%;max-width:420px;padding:10px;font:inherit;border:0;border-radius:8px;background:#5da33b;color:#fff}#pan button:disabled{background:#555;opacity:.6}
+.slot{width:56px;padding:6px 0;text-align:center;border:3px solid #fff6;border-radius:8px;background:#0007;color:#fff;font:inherit}
+.slot{font-size:11px;width:44px;padding:3px 0}.slot.on{border-color:#ffd54a}.slot i{display:block;width:22px;height:22px;margin:0 auto 2px;border:2px solid #0008}
+#btns{right:calc(10px + env(safe-area-inset-right,0px));bottom:calc(125px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+#btns button{width:78px;height:50px;border:0;border-radius:12px;background:#0009;color:#fff;font:inherit;touch-action:none}
+#ini{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center}
+#ini[hidden]{display:none}#ini>div{max-width:340px}#ini button{margin-top:12px;padding:12px 28px;font:inherit;font-size:17px;border:0;border-radius:10px;background:#5da33b;color:#fff}
+#stat{top:calc(8px + env(safe-area-inset-top,0px));right:8px;background:#0007;padding:6px 10px;border-radius:8px}#tst{top:70px;left:50%;transform:translateX(-50%);background:#0009;padding:6px 12px;border-radius:8px;text-align:center}#tst:empty{display:none}#pb{left:50%;top:calc(50% + 20px);transform:translateX(-50%);height:5px;background:#ffd54a;width:0}
+</style><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script></head><body>
+<canvas id="c"></canvas>
+<div class="hud" id="cross"></div><div class="hud" id="obj"></div>
+<div class="hud" id="stat"></div><div class="hud" id="tst"></div><div class="hud" id="pb"></div><div class="hud" id="bar"></div>
+<div class="hud" id="btns"><button id="bq">Quebrar</button><button id="bc">Colocar</button><button id="bp">Pular</button><button id="bm">Menu</button></div>
+<div id="pan" hidden></div>
+<div id="ini"><div><h1>Mini Bloco</h1>
+<p>Colete recursos, crie ferramentas, consiga ajudantes e cumpra 10 missões. O pulo é automático. Segure o botão Quebrar: com a mão demora, com a ferramenta certa é mais rápido. Derrote 10 orcs e salve a princesa na cabana. Abra o Menu (ou a tecla E) para criar e comprar vilarejos.</p>
+<p>Celular: arraste a parte esquerda da tela para andar e a direita para olhar. Use os botões para quebrar, colocar e pular. Toque no bloco da barra para escolher.</p>
+<p>Computador: clique para olhar, WASD anda, espaço pula, clique esquerdo quebra, direito coloca, 1 a 4 escolhe, E abre o menu.</p>
+<button id="go">Jogar</button></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const W=32,D=32,HH=18,B=new Uint8Array(W*D*HH);
+const I=(x,y,z)=>(y*D+z)*W+x;
+const get=(x,y,z)=>x<0||z<0||x>=W||z>=D||y<0||y>=HH?0:B[I(x,y,z)];
+const solid=(x,y,z)=>y<0||x<0||z<0||x>=W||z>=D?true:y>=HH?false:B[I(x,y,z)]>0;
+let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+const hs=[];
+for(let x=0;x<W;x++){hs[x]=[];for(let z=0;z<D;z++){
+const h=Math.max(3,Math.min(9,Math.round(6+Math.sin(x*.3)*1.5+Math.cos(z*.25)*1.5+Math.sin((x+z)*.15)*2)));hs[x][z]=h;
+for(let y=0;y<h;y++)B[I(x,y,z)]=y<h-3?(rnd()>.93&&y>0?6:3):y<h-1?2:1}}
+for(let i=0;i<14;i++){const x=3+(rnd()*26|0),z=3+(rnd()*26|0);if(Math.abs(x-16)<3&&Math.abs(z-16)<3)continue;const h=hs[x][z];
+for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)for(let dy=3;dy<=4;dy++)if(Math.abs(dx)+Math.abs(dz)<4)B[I(x+dx,h+dy,z+dz)]=5;
+for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)if(Math.abs(dx)+Math.abs(dz)<2)B[I(x+dx,h+5,z+dz)]=5;
+for(let y=h;y<h+5;y++)B[I(x,y,z)]=4}
+const CG=hs[26][26];
+for(let x=22;x<=30;x++)for(let z=22;z<=30;z++){for(let y=0;y<CG;y++)if(!B[I(x,y,z)])B[I(x,y,z)]=y==CG-1?1:2;for(let y=CG;y<CG+6;y++)B[I(x,y,z)]=0}
+for(let x=24;x<=28;x++)for(let z=24;z<=28;z++){const e=x==24||x==28||z==24||z==28;if(e)for(let y=CG;y<CG+3;y++)B[I(x,y,z)]=4;B[I(x,CG+3,z)]=4}
+B[I(26,CG,24)]=0;B[I(26,CG+1,24)]=0;
+const COL={1:[[93,163,59],[138,106,67]],2:[[138,106,67],[138,106,67]],3:[[140,140,140],[140,140,140]],4:[[176,138,85],[122,90,50]],5:[[63,138,44],[63,138,44]],6:[[190,150,125],[190,150,125]]};
+const F=[{n:[1,0,0],c:[[1,0,1],[1,0,0],[1,1,0],[1,1,1]],s:.8},{n:[-1,0,0],c:[[0,0,0],[0,0,1],[0,1,1],[0,1,0]],s:.8},{n:[0,1,0],c:[[0,1,1],[1,1,1],[1,1,0],[0,1,0]],s:1},{n:[0,-1,0],c:[[0,0,0],[1,0,0],[1,0,1],[0,0,1]],s:.5},{n:[0,0,1],c:[[0,0,1],[1,0,1],[1,1,1],[0,1,1]],s:.65},{n:[0,0,-1],c:[[1,0,0],[0,0,0],[0,1,0],[1,1,0]],s:.65}];
+const hash=(x,y,z)=>{let h=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(z,1274126177);h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967295};
+const renderer=new THREE.WebGLRenderer({canvas:$('c'),antialias:false});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x87ceeb);scene.fog=new THREE.Fog(0x87ceeb,14,40);
+const cam=new THREE.PerspectiveCamera(70,1,.05,100);cam.rotation.order='YXZ';
+const mat=new THREE.MeshBasicMaterial({vertexColors:true});
+let mesh;
+function build(){const p=[],c=[],ix=[];
+for(let x=0;x<W;x++)for(let y=0;y<HH;y++)for(let z=0;z<D;z++){const t=B[I(x,y,z)];if(!t)continue;
+const g=.9+hash(x,y,z)*.14;
+F.forEach((f,k)=>{if(get(x+f.n[0],y+f.n[1],z+f.n[2]))return;const base=COL[t][k==2?0:1],o=p.length/3;
+f.c.forEach(q=>{p.push(x+q[0],y+q[1],z+q[2]);c.push(base[0]/255*f.s*g,base[1]/255*f.s*g,base[2]/255*f.s*g)});
+ix.push(o,o+1,o+2,o,o+2,o+3)})}
+const ge=new THREE.BufferGeometry();
+ge.setAttribute('position',new THREE.Float32BufferAttribute(p,3));ge.setAttribute('color',new THREE.Float32BufferAttribute(c,3));ge.setIndex(ix);
+if(mesh){scene.remove(mesh);mesh.geometry.dispose()}mesh=new THREE.Mesh(ge,mat);scene.add(mesh)}
+build();
+const sel=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01,1.01,1.01)),new THREE.LineBasicMaterial({color:0x000000}));sel.visible=false;scene.add(sel);
+const P={x:16.5,y:hs[16][16],z:16.5,vy:0,g:false,yaw:0,pitch:0};
+const hit=(px,py,pz)=>{for(let x=Math.floor(px-.3);x<=Math.floor(px+.3);x++)for(let y=Math.floor(py);y<=Math.floor(py+1.7);y++)for(let z=Math.floor(pz-.3);z<=Math.floor(pz+.3);z++)if(solid(x,y,z))return true;return false};
+const inv={4:0,3:0,2:0,6:0},tot={4:0,3:0,2:0,6:0},vil={4:0,3:0,2:0,6:0},have={},NM={4:'Madeira',3:'Pedra',2:'Terra',6:'Ferro'},BG={4:'#b08a55',3:'#8c8c8c',2:'#8a6a43',6:'#be967d'};let cur=4,mi=0,kills=0,princess=false,hp=10;
+const TOOLS=[['pic','⛏️'],['esp','🗡️'],['mac','🪓'],['enx','🌾'],['arc','🏹']],TK={3:'pic',6:'pic',4:'mac',5:'mac',1:'enx',2:'enx'},HARD={1:.6,2:.5,3:2.5,4:1.5,5:.3,6:3.5},MULT=[1,2,3,5];
+const tier=k=>k=='arc'?(have.arc?1:0):have[k+'F']?3:have[k+'P']?2:have[k+'M']?1:0;
+const nv=()=>Object.values(vil).reduce((a,b)=>a+b,0);
+const REC=[['espM','Espada de madeira',{4:5}],['picM','Picareta de madeira',{4:8}],['espP','Espada de pedra',{3:5}],['picP','Picareta de pedra',{3:8}],['espF','Espada de ferro',{6:5}],['picF','Picareta de ferro',{6:8}],['macM','Machado de madeira',{4:8}],['enxM','Enxada de madeira',{4:6}],['arc','Arco',{4:8}],['macP','Machado de pedra',{3:8}],['enxP','Enxada de pedra',{3:6}],['macF','Machado de ferro',{6:8}],['enxF','Enxada de ferro',{6:6}]];
+const fz=k=>['Faça: '+REC.find(r=>r[0]==k)[1]+' (no Menu)',()=>have[k],()=>''];
+const MIS=[['Colete 10 madeiras e 10 pedras',()=>tot[4]>=10&&tot[3]>=10,()=>`(${Math.min(tot[4],10)}/10 madeira, ${Math.min(tot[3],10)}/10 pedra)`],['Colete 10 terras e 10 ferros',()=>tot[2]>=10&&tot[6]>=10,()=>`(${Math.min(tot[2],10)}/10 terra, ${Math.min(tot[6],10)}/10 ferro)`],...REC.slice(0,6).map(r=>['Faça: '+r[1]+' (no Menu)',()=>have[r[0]],()=>'']),['Colete 30 de cada recurso',()=>[4,3,2,6].every(t=>tot[t]>=30),()=>''],['Consiga 1 ajudante (mini vilarejo)',()=>nv()>0,()=>''],fz('macM'),fz('enxM'),fz('arc'),fz('macP'),fz('enxP'),fz('macF'),fz('enxF'),
+['Colete 50 madeiras e 50 pedras',()=>tot[4]>=50&&tot[3]>=50,()=>''],['Colete 50 terras e 50 ferros',()=>tot[2]>=50&&tot[6]>=50,()=>''],
+['Tenha 2 vilarejos',()=>nv()>=2,()=>`(${nv()}/2)`],['Tenha um vilarejo de cada tipo',()=>[4,3,2,6].every(t=>vil[t]>0),()=>''],
+['Derrote 1 orc',()=>kills>=1,()=>''],['Derrote 3 orcs',()=>kills>=3,()=>`(${kills}/3)`],['Derrote 5 orcs',()=>kills>=5,()=>`(${kills}/5)`],['Derrote 8 orcs',()=>kills>=8,()=>`(${kills}/8)`],['Derrote os 10 orcs',()=>kills>=10,()=>`(${kills}/10)`],
+['Salve a princesa na cabana',()=>princess,()=>''],['Colete 100 de cada recurso',()=>[4,3,2,6].every(t=>tot[t]>=100),()=>''],['Tenha 8 vilarejos',()=>nv()>=8,()=>`(${nv()}/8)`],
+['Tenha todas as ferramentas de ferro',()=>['picF','espF','macF','enxF'].every(k=>have[k]),()=>'']];
+let backupCode='';
+function painel(){$('pan').innerHTML='<h2>Criar</h2>'+REC.map(([k,n,c])=>`<button data-k='${k}' ${have[k]||Object.keys(c).some(t=>inv[t]<c[t])?'disabled':''}>${n} (${Object.keys(c).map(t=>c[t]+' '+NM[t].toLowerCase()).join(', ')})${have[k]?' ✔':''}</button>`).join('')+'<h2>Ajudantes</h2><p>Cada mini vilarejo coleta 1 recurso a cada 4 segundos.</p>'+[4,3,2,6].map(t=>`<button data-v='${t}' ${inv[t]<100?'disabled':''}>Vilarejo de ${NM[t].toLowerCase()} (100): você tem ${vil[t]}</button>`).join('')+'<h2>Backup offline</h2><p>Exporte um arquivo ou copie o código. Importar substitui esta partida somente após confirmação.</p><textarea id="backupText" rows="4" style="width:95%;max-width:420px" placeholder="Código de backup"></textarea><button id="backupExport">Exportar backup</button><button id="backupFile">Importar arquivo JSON</button><input id="backupInput" type="file" accept=".json,application/json" hidden><button id="backupImport">Importar código</button><h2>☁️ Salvamento na nuvem</h2><p id="cloudStatus" role="status">'+cloudStatus+'</p>'+(!cloudUser?'<input id="cloudEmail" type="email" autocomplete="email" placeholder="Seu e-mail" style="width:90%;padding:10px"><button id="cloudLogin">Enviar link de acesso</button>':'<button id="cloudLogout">Sair da conta</button>')+(cloudConflict?'<p>Há progresso neste aparelho e na nuvem. Escolha qual manter; nenhum será substituído sem sua escolha.</p><button id="cloudRestore">Usar progresso da nuvem</button><button id="cloudUpload">Substituir pela partida deste aparelho</button>':'')+'<button id="fp">Fechar</button>';const ta=$('backupText');if(ta){ta.value=backupCode;ta.oninput=()=>backupCode=ta.value}}
+function menu(){const p=$('pan');p.hidden=!p.hidden;if(!p.hidden){if(document.exitPointerLock)document.exitPointerLock();painel()}}
+$('pan').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+if(b.id==='cloudLogin'){const email=$('cloudEmail').value.trim();if(!email){setCloudStatus('Digite seu e-mail para receber o link.');return}try{await cloudAuth.sendSignInLinkToEmail(email,{url:location.href.split('?')[0],handleCodeInApp:true});localStorage.setItem('miniblocoEmail',email);setCloudStatus('Link enviado. Abra o e-mail neste aparelho para entrar.')}catch(err){console.error(err);setCloudStatus('Não consegui enviar o link. Confira se este site está autorizado no Firebase.')}return}
+if(b.id==='cloudLogout'){cloudReady=false;await cloudAuth.signOut();return}
+if(b.id==='cloudRestore'){if(cloudPending&&confirm('Substituir a partida deste aparelho pelo progresso da nuvem?'))applyCloud(cloudPending);return}
+if(b.id==='cloudUpload'){if(confirm('Substituir o progresso existente na nuvem pela partida deste aparelho?')){cloudConflict=false;cloudReady=true;cloudQueue=gameData();await flushCloud()}return}
+if(b.id==='backupExport'){const text=JSON.stringify(gameData());backupCode=text;const ta=$('backupText');if(ta)ta.value=text;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download='mini-bloco-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);setCloudStatus('Backup exportado para arquivo e código.');return}
+if(b.id==='backupFile'){$('backupInput').click();return}
+if(b.id==='backupImport'){try{const d=validateData(JSON.parse($('backupText').value));if(!confirm('Importar este backup e substituir a partida atual?'))return;applyData(d);salvar();setCloudStatus('Backup importado e validado.')}catch(err){msg('Backup inválido; partida preservada.');setCloudStatus('Backup inválido. Não alterei sua partida.')}return}
+if(d.k){const c=REC.find(r=>r[0]==d.k)[2];Object.keys(c).forEach(t=>inv[t]-=c[t]);have[d.k]=1}
+else if(d.v&&inv[d.v]>=100){inv[d.v]-=100;vil[d.v]++}else if(b.id=='fp')$('pan').hidden=true;ui();salvar()};
+$('pan').addEventListener('change',async e=>{if(e.target.id!=='backupInput'||!e.target.files[0])return;try{const text=await e.target.files[0].text(),d=validateData(JSON.parse(text));if(confirm('Importar este arquivo e substituir a partida atual?')){applyData(d);salvar();setCloudStatus('Backup importado e validado.')}}catch(err){setCloudStatus('Arquivo inválido. Não alterei sua partida.')}e.target.value=''});
+setInterval(()=>{[4,3,2,6].forEach(t=>{inv[t]+=vil[t];tot[t]+=vil[t]});ui()},4000);
+function ui(){$('bar').innerHTML=[4,3,2,6].map(t=>`<button class="slot ${cur==t?'on':''}" data-t="${t}"><i style="background:${BG[t]}"></i>${inv[t]}</button>`).join('')+TOOLS.map(([k,e])=>`<button class="slot ${cur==k?'on':''}" data-t="${k}" style="opacity:${tier(k)?1:.35}">${e}<br>${['-','M','P','F'][tier(k)]}</button>`).join('');
+while(mi<30&&MIS[mi][1]())mi++;
+$('obj').textContent=mi>29?'Todas as missões concluídas! Construa o que quiser.':`Missão ${mi+1}/30: ${MIS[mi][0]} ${MIS[mi][2]()}`;
+$('stat').textContent=`❤ ${hp}   Orcs: ${Math.max(0,10-kills)}/10`;if(!$('pan').hidden)painel()}
+$('bar').onclick=e=>{const b=e.target.closest('.slot');if(b){const t=b.dataset.t;if(isNaN(t)){if(!tier(t))return;cur=t}else cur=+t;ui()}};ui();
+let tgt=null;
+let brk=false,atk=0,bp=0,bk='';const orcs=[],SK='minibloco1';
+const bx=(w,h,d,c)=>new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({color:c}));
+function msg(t){$('tst').textContent=t;clearTimeout(msg.t);msg.t=setTimeout(()=>$('tst').textContent='',3500)}
+function topY(x,z){for(let y=HH-1;y>=0;y--)if(B[I(Math.floor(x),y,Math.floor(z))])return y+1;return 0}
+function mkOrc(x,z){const g=new THREE.Group(),b=bx(.7,1,.4,0x4a8f2f),h=bx(.5,.5,.5,0x2f6a20);b.position.y=.5;h.position.y=1.25;g.add(b,h);g.position.set(x,topY(x,z),z);scene.add(g);orcs.push({g,b,hp:10,cd:0,vy:0,fl:0})}
+const prin=new THREE.Group(),pb=bx(.6,.9,.35,0xff6fa8),ph=bx(.45,.45,.45,0xffd9b0),pc=bx(.5,.12,.5,0xffd54a);
+pb.position.y=.45;ph.position.y=1.12;pc.position.y=1.42;prin.add(pb,ph,pc);prin.position.set(26.5,CG,26.5);scene.add(prin);
+function dano(n){hp-=n;if(hp<=0){hp=10;P.x=16.5;P.z=16.5;P.y=topY(16,16);P.vy=0;msg('Você caiu! Voltou ao início.')}ui()}
+function alvoOrc(reach){const d=new THREE.Vector3();cam.getWorldDirection(d);let best=null,bt=reach;
+orcs.forEach(o=>{const v=new THREE.Vector3(o.g.position.x-cam.position.x,o.g.position.y+.8-cam.position.y,o.g.position.z-cam.position.z),t=v.dot(d);if(t<0||t>bt)return;if(v.clone().addScaledVector(d,-t).length()<.7){best=o;bt=t}});return best}
+function acao(dt){atk-=dt;
+if(!brk){bp=0;bk='';$('pb').style.width='0';return}
+const w=cur=='esp'?[[0,3,4,6][tier('esp')],3,.5]:cur=='arc'&&tier('arc')?[3,12,1]:[1,2.5,.6],o=alvoOrc(w[1]);
+if(o){if(atk<=0){atk=w[2];o.hp-=w[0];o.fl=.2;if(o.hp<=0){scene.remove(o.g);orcs.splice(orcs.indexOf(o),1);kills++;msg(`Orc derrotado! Faltam ${10-kills}`);ui()}}return}
+if(!tgt){bp=0;$('pb').style.width='0';return}
+const key=tgt.x+','+tgt.y+','+tgt.z;if(key!=bk){bk=key;bp=0}
+const t=get(tgt.x,tgt.y,tgt.z),need=HARD[t]/(cur==TK[t]?MULT[tier(cur)]:1);bp+=dt;$('pb').style.width=Math.min(60,bp/need*60)+'px';
+if(bp>=need){quebrar();bp=0;bk=''}}
+function orcsTick(dt){orcs.forEach(o=>{const g=o.g,dx=P.x-g.position.x,dz=P.z-g.position.z,d=Math.hypot(dx,dz);o.cd-=dt;o.fl-=dt;
+if(d<12&&d>.9){const sx=dx/d*1.8*dt,sz=dz/d*1.8*dt;let bl=false;
+if(!hit(g.position.x+sx,g.position.y,g.position.z))g.position.x+=sx;else bl=true;
+if(!hit(g.position.x,g.position.y,g.position.z+sz))g.position.z+=sz;else bl=true;
+if(bl&&o.vy==0&&!hit(g.position.x,g.position.y+1.05,g.position.z))o.vy=7}
+o.vy-=22*dt;const ny=g.position.y+o.vy*dt;if(hit(g.position.x,ny,g.position.z))o.vy=0;else g.position.y=ny;
+g.rotation.y=Math.atan2(dx,dz);o.b.material.color.setHex(o.fl>0?0xff3030:0x4a8f2f);
+if(d<1.4&&Math.abs(P.y-g.position.y)<1.5&&o.cd<=0){o.cd=1;dano(1)}})}
+function prinTick(){if(!princess&&kills>=10&&Math.hypot(P.x-26.5,P.z-26.5)<2.5){princess=true;pb.material.color.setHex(0xffd54a);msg('Você salvou a princesa! 👑');ui()}}
+function gameData(){let s='';for(let i=0;i<B.length;i++)s+=String.fromCharCode(B[i]);return {v:1,b:btoa(s),inv:{...inv},tot:{...tot},vil:{...vil},have:{...have},k:kills,pr:princess,x:P.x,y:P.y,z:P.z,yaw:P.yaw,pitch:P.pitch,hp}}
+const resourceKeys=['4','3','2','6'],toolKeys=REC.map(r=>r[0]);
+function validateData(d){
+ if(!d||typeof d!=='object'||Array.isArray(d)||(d.v!==undefined&&d.v!==1)||typeof d.b!=='string')throw Error('save');
+ let raw;try{raw=atob(d.b)}catch{throw Error('encoding')}if(raw.length!==B.length)throw Error('world');
+ const world=new Uint8Array(B.length);for(let i=0;i<raw.length;i++){const n=raw.charCodeAt(i);if(n!==0&&![1,2,3,4,5,6].includes(n))throw Error('block');world[i]=n}
+ const counts={};for(const key of ['inv','tot','vil']){const src=d[key];if(!src||typeof src!=='object'||Array.isArray(src))throw Error(key);counts[key]={};for(const k of resourceKeys){const v=src[k]===undefined?0:src[k];if(!Number.isSafeInteger(v)||v<0||v>10000000)throw Error(key);counts[key][k]=v}}
+ const haveData=d.have;if(!haveData||typeof haveData!=='object'||Array.isArray(haveData))throw Error('tools');const tools={};for(const k of toolKeys){const v=haveData[k]===undefined?0:haveData[k];if(v!==0&&v!==1&&v!==true&&v!==false)throw Error('tools');tools[k]=v?1:0}
+ const num=(k,def,min,max)=>{const v=d[k]===undefined?def:d[k];if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)throw Error(k);return v};
+ const k=d.k===undefined?0:d.k;if(!Number.isSafeInteger(k)||k<0||k>10)throw Error('kills');const pr=d.pr===undefined?false:d.pr;if(typeof pr!=='boolean')throw Error('princess');
+ const x=num('x',16.5,0,W),y=num('y',topY(16,16),0,HH+10),z=num('z',16.5,0,D),yaw=num('yaw',0,-1e6,1e6),pitch=num('pitch',0,-1.5,1.5),health=num('hp',10,1,10);
+ if(x>=W||z>=D)throw Error('position');return {world,inv:counts.inv,tot:counts.tot,vil:counts.vil,have:tools,k,pr,x,y,z,yaw,pitch,hp:health};
+}
+function rebuildOrcs(){for(const o of orcs)scene.remove(o.g);orcs.length=0;for(let i=0;i<10-kills;i++){const a=i/10*6.28,r=3.6+(i%3)*.8;mkOrc(Math.max(3,Math.min(30,26.5+Math.cos(a)*r)),Math.max(3,Math.min(30,26.5+Math.sin(a)*r)))} }
+function applyData(d){const v=validateData(d);B.set(v.world);for(const key of resourceKeys){inv[key]=v.inv[key];tot[key]=v.tot[key];vil[key]=v.vil[key]}for(const key of toolKeys)have[key]=v.have[key];kills=v.k;princess=v.pr;Object.assign(P,{x:v.x,y:v.y,z:v.z,yaw:v.yaw,pitch:v.pitch,vy:0,g:false});hp=v.hp;pb.material.color.setHex(princess?0xffd54a:0xff6fa8);prin.position.set(26.5,CG,26.5);rebuildOrcs();build();ui();return gameData()}
+function salvar(){if(cloudUser&&!cloudReady)return false;try{const d=gameData(),text=JSON.stringify(d);localStorage.setItem(SK,text);cloudSchedule(d);return true}catch(e){console.error('Local save failed',e);msg('Falha ao salvar neste aparelho.');setCloudStatus('Falha no salvamento local. Libere espaço no aparelho e exporte um backup.');return false}}
+function carregar(){let raw;try{raw=localStorage.getItem(SK);if(!raw)return false;const d=validateData(JSON.parse(raw));applyData(d);return true}catch(e){console.error('Invalid local save preserved',e);setCloudStatus('Salvamento local inválido; mantive os dados sem alterá-los. Exporte/importe um backup válido para continuar.');return false}}
+const firebaseConfig={apiKey:'AIzaSyBu7ZRstesDfpDj2V0A-JH3F4zJ8yfRPUE',authDomain:'cerco-seis-territorios.firebaseapp.com',projectId:'cerco-seis-territorios',storageBucket:'cerco-seis-territorios.firebasestorage.app',messagingSenderId:'353679103020',appId:'1:353679103020:web:c252654cc9f169dc206d89'};
+let cloudAuth=null,cloudDb=null,cloudUser=null,cloudReady=false,cloudConflict=false,cloudPending=null,cloudStatus='Entre com seu e-mail para salvar seu progresso em outros aparelhos.',cloudTimer=null,cloudQueue=null,cloudWriting=false,cloudGeneration=0;
+function setCloudStatus(t){cloudStatus=t;const el=$('cloudStatus');if(el)el.textContent=t}
+function cloudRef(){return cloudDb.collection('users').doc(cloudUser.uid).collection('progress').doc('minibloco')}
+function cloudSchedule(d){if(!cloudReady||!cloudUser||cloudConflict)return;cloudQueue=d;clearTimeout(cloudTimer);cloudTimer=setTimeout(flushCloud,1200)}
+async function flushCloud(){if(!cloudReady||!cloudUser||cloudConflict||cloudWriting||!cloudQueue)return;const uid=cloudUser.uid,generation=cloudGeneration;cloudWriting=true;try{while(cloudQueue&&cloudReady&&cloudUser&&cloudUser.uid===uid&&generation===cloudGeneration&&!cloudConflict){const d=cloudQueue;cloudQueue=null;await cloudRef().set({save:d,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),version:1});if(generation===cloudGeneration)setCloudStatus('Progresso salvo na nuvem.')}}catch(e){console.error('Cloud save failed',e);if(generation===cloudGeneration)setCloudStatus('Falha ao salvar na nuvem. O salvamento local continua ativo.')}finally{cloudWriting=false;if(cloudQueue&&cloudReady&&!cloudConflict)cloudTimer=setTimeout(flushCloud,0)}}
+function applyCloud(d){try{const normalized=applyData(d);localStorage.setItem(SK,JSON.stringify(normalized));cloudPending=null;cloudConflict=false;cloudReady=true;cloudQueue=null;setCloudStatus('Progresso da nuvem carregado. Salvamento automático ativo.');painel();return true}catch(e){console.error('Invalid cloud save preserved',e);cloudReady=false;setCloudStatus('Salvamento da nuvem inválido. Não alterei sua partida nem o backup local.');return false}}
+async function checkCloud(user){const generation=++cloudGeneration;cloudUser=user;cloudReady=false;cloudConflict=false;cloudPending=null;cloudQueue=null;clearTimeout(cloudTimer);$('pan').hidden=false;try{const snap=await cloudRef().get();if(generation!==cloudGeneration||!cloudUser||cloudUser.uid!==user.uid)return;let localRaw=null;try{localRaw=localStorage.getItem(SK)}catch(e){setCloudStatus('Não consegui ler o salvamento local. Não enviarei nada para a nuvem.');painel();return}
+ if(snap.exists&&snap.data().save){cloudPending=snap.data().save;let validCloud=false;try{validateData(cloudPending);validCloud=true}catch(e){setCloudStatus('Há um salvamento inválido na nuvem; não alterei nenhum dado.');painel();return}
+ let localExists=localRaw!==null,localValid=false;if(localExists){try{validateData(JSON.parse(localRaw));localValid=true}catch(e){setCloudStatus('O salvamento local é inválido; a cópia original foi preservada. Escolha explicitamente se quer restaurar a nuvem.')}}
+ cloudConflict=true;setCloudStatus(localValid?'Há progresso neste aparelho e na nuvem. Escolha qual manter.':localExists?'Há uma cópia inválida neste aparelho e progresso na nuvem. Escolha explicitamente o que fazer.':'Há progresso na nuvem. Escolha explicitamente se quer restaurá-lo neste aparelho.');
+ }else{if(localRaw!==null){try{validateData(JSON.parse(localRaw));cloudReady=true;setCloudStatus('Conta conectada. Progresso local validado; salvamento na nuvem habilitado.');cloudSchedule(gameData())}catch(e){setCloudStatus('Salvamento local inválido; nada foi enviado à nuvem.')}}else{cloudConflict=true;cloudPending=null;setCloudStatus('Não há cópia local nem na nuvem. Jogue e salve localmente; envie à nuvem pelo menu quando quiser.')}}
+ }catch(e){console.error('Cloud read failed',e);setCloudStatus('Conta conectada, mas não consegui ler o salvamento. O jogo local não foi alterado.')}painel()}
+function completeCloudLogin(){if(!cloudAuth||!cloudAuth.isSignInWithEmailLink(location.href))return;let email=localStorage.getItem('miniblocoEmail')||'';if(!email)email=prompt('Confirme o e-mail onde recebeu o link:')||'';if(!email)return;try{await cloudAuth.signInWithEmailLink(email,location.href);localStorage.removeItem('miniblocoEmail');history.replaceState({},document.title,location.pathname+location.search)}catch(e){console.error(e);setCloudStatus('Link inválido ou expirado. Peça um novo link de acesso.')}}
+try{firebase.initializeApp(firebaseConfig);cloudAuth=firebase.auth();cloudDb=firebase.firestore();cloudAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);completeCloudLogin();cloudAuth.onAuthStateChanged(user=>{cloudGeneration++;cloudUser=user;if(user)checkCloud(user);else{cloudReady=false;cloudConflict=false;cloudPending=null;cloudQueue=null;clearTimeout(cloudTimer);cloudUser=null;setCloudStatus('Entre com seu e-mail para salvar seu progresso em outros aparelhos.')}})}catch(e){console.error(e);cloudStatus='Firebase indisponível; o salvamento local continua ativo.'}
+carregar();build();rebuildOrcs();
+setInterval(()=>{if(!cloudConflict)salvar()},5000);addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&!cloudConflict)salvar()});addEventListener('pagehide',()=>{if(!cloudConflict)salvar()});
+$('bq').addEventListener('pointerdown',e=>{e.preventDefault();brk=true});['pointerup','pointerleave','pointercancel'].forEach(v=>$('bq').addEventListener(v,()=>brk=false));
+ui();
+function ray(){const d=new THREE.Vector3();cam.getWorldDirection(d);let pv=null;
+for(let s=0;s<5;s+=.04){const x=Math.floor(cam.position.x+d.x*s),y=Math.floor(cam.position.y+d.y*s),z=Math.floor(cam.position.z+d.z*s);
+if(get(x,y,z)){tgt={x,y,z,prev:pv};return}pv=[x,y,z]}tgt=null}
+function quebrar(){if(!tgt)return;const t=get(tgt.x,tgt.y,tgt.z);B[I(tgt.x,tgt.y,tgt.z)]=0;
+const g=t==1?2:t;if(inv[g]!=null){inv[g]++;tot[g]++}build();ui()}
+function colocar(){if(!tgt||!tgt.prev||typeof cur!='number'||inv[cur]<1)return;const[x,y,z]=tgt.prev;if(y<0||y>=HH||x<0||z<0||x>=W||z>=D)return;
+B[I(x,y,z)]=cur;if(hit(P.x,P.y,P.z)){B[I(x,y,z)]=0;return}inv[cur]--;build();ui()}
+const keys={};let jx=0,jy=0,jump=false;
+addEventListener('keydown',e=>{keys[e.code]=1;if(e.code=='Space')jump=true;if(e.key>='1'&&e.key<='4'){cur=[4,3,2,6][e.key-1];ui()}if(e.code=='KeyE')menu()});
+addEventListener('keyup',e=>keys[e.code]=0);
+$('c').addEventListener('click',()=>{if(!matchMedia('(pointer:coarse)').matches)$('c').requestPointerLock()});
+addEventListener('mousemove',e=>{if(document.pointerLockElement){P.yaw-=e.movementX*.004;P.pitch=Math.max(-1.5,Math.min(1.5,P.pitch-e.movementY*.004))}});
+addEventListener('mousedown',e=>{if(!document.pointerLockElement)return;e.button==0?(brk=true):e.button==2&&colocar()});
+addEventListener('contextmenu',e=>e.preventDefault());addEventListener('mouseup',()=>brk=false);
+let st=null,lk=null;
+addEventListener('touchstart',e=>{for(const t of e.changedTouches){if(t.target.closest('button,#pan'))continue;
+if(t.clientX<innerWidth*.45&&!st)st={id:t.identifier,x:t.clientX,y:t.clientY};else if(!lk)lk={id:t.identifier,x:t.clientX,y:t.clientY}}},{passive:true});
+addEventListener('touchmove',e=>{for(const t of e.changedTouches){
+if(st&&t.identifier==st.id){jx=Math.max(-1,Math.min(1,(t.clientX-st.x)/45));jy=Math.max(-1,Math.min(1,(t.clientY-st.y)/45))}
+else if(lk&&t.identifier==lk.id){P.yaw-=(t.clientX-lk.x)*.0095;P.pitch=Math.max(-1.5,Math.min(1.5,P.pitch-(t.clientY-lk.y)*.0095));lk.x=t.clientX;lk.y=t.clientY}}},{passive:true});
+const fim=e=>{for(const t of e.changedTouches){if(st&&t.identifier==st.id){st=null;jx=jy=0}if(lk&&t.identifier==lk.id)lk=null}};
+addEventListener('touchend',fim);addEventListener('touchcancel',fim);
+[['bc',colocar],['bp',()=>jump=true],['bm',menu]].forEach(([i,f])=>$(i).addEventListener('pointerdown',e=>{e.preventDefault();f()}));
+function resize(){renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+let last=performance.now();
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1e3);last=now;
+let fx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+jx,fz=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0)+jy;
+const l=Math.hypot(fx,fz);if(l>1){fx/=l;fz/=l}
+const s=Math.sin(P.yaw),c=Math.cos(P.yaw),vx=(fx*c+fz*s)*4.3,vz=(-fx*s+fz*c)*4.3;
+let nx=P.x+vx*dt,bl=false;if(!hit(nx,P.y,P.z))P.x=nx;else bl=true;
+let nz=P.z+vz*dt;if(!hit(P.x,P.y,nz))P.z=nz;else bl=true;
+if(bl&&l>0&&P.g&&!hit(P.x+vx*.15,P.y+1.05,P.z+vz*.15))jump=true;
+if(jump&&P.g){P.vy=7.5}jump=false;P.vy-=22*dt;
+let ny=P.y+P.vy*dt;if(hit(P.x,ny,P.z)){if(P.vy<0)P.g=true;P.vy=0}else{P.y=ny;P.g=false}
+if(P.y<-10){P.x=16.5;P.z=16.5;P.y=HH;P.vy=0}
+cam.position.set(P.x,P.y+1.6,P.z);cam.rotation.set(P.pitch,P.yaw,0);
+ray();acao(dt);orcsTick(dt);prinTick();sel.visible=!!tgt;if(tgt)sel.position.set(tgt.x+.5,tgt.y+.5,tgt.z+.5);
+renderer.render(scene,cam)}
+$('go').onclick=()=>{$('ini').hidden=true;if(!matchMedia('(pointer:coarse)').matches)$('c').requestPointerLock()};
+requestAnimationFrame(loop);
+</script></body></html>
