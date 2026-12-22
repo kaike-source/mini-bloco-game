@@ -18,14 +18,14 @@
 <title>Mini Bloco</title>
 <meta name="claude:search" content="Jogo de blocos em primeira pessoa, parecido com Minecraft em versão básica. Ande por um mundo quadrado, quebre árvores e pedras, colete madeira e pedra e coloque blocos. Funciona no celular com toques.">
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:#87ceeb;touch-action:none;font:600 14px system-ui,sans-serif;color:#fff;-webkit-user-select:none;user-select:none}
-canvas{display:block;width:100%;height:100%}
+html,body{margin:0;width:100%;height:100%;min-height:100%;overflow:hidden;background:#87ceeb;touch-action:none;font:600 14px system-ui,sans-serif;color:#fff;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;display:block;width:100vw;height:100vh;height:100dvh;z-index:0;background:#87ceeb;touch-action:none}#bar{background:transparent!important;background-color:transparent!important;box-shadow:none!important;padding:0!important;z-index:4}.hud{z-index:3}#btns{z-index:4}#ini{z-index:8}#pan{z-index:9}
 .hud{position:fixed;text-shadow:0 1px 3px #000;pointer-events:none}
 #cross{left:50%;top:50%;width:20px;height:20px;margin:-10px}
 #cross:before,#cross:after{content:"";position:absolute;background:#fffd;box-shadow:0 0 2px #000}
 #cross:before{left:9px;top:2px;width:2px;height:16px}#cross:after{top:9px;left:2px;height:2px;width:16px}
 #obj{top:calc(8px + env(safe-area-inset-top,0px));left:8px;max-width:calc(100% - 175px);background:#0007;padding:6px 10px;border-radius:8px}
-#bar{bottom:calc(8px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;width:94vw;gap:4px;pointer-events:auto}
+#bar{position:fixed;box-sizing:border-box;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;width:94vw;height:auto;min-height:0;gap:4px;padding:0;background:transparent!important;background-color:transparent!important;box-shadow:none!important;border:0;pointer-events:auto}
 #pan{position:fixed;inset:0;background:#000d;overflow:auto;padding:calc(12px + env(safe-area-inset-top,0px)) 16px;display:flex;flex-direction:column;gap:8px;align-items:center}#pan[hidden]{display:none}#pan button{width:100%;max-width:420px;padding:10px;font:inherit;border:0;border-radius:8px;background:#5da33b;color:#fff}#pan button:disabled{background:#555;opacity:.6}
 .slot{width:56px;padding:6px 0;text-align:center;border:3px solid #fff6;border-radius:8px;background:#0007;color:#fff;font:inherit}
 .slot{font-size:11px;width:44px;padding:3px 0}.slot.on{border-color:#ffd54a}.slot i{display:block;width:22px;height:22px;margin:0 auto 2px;border:2px solid #0008}
@@ -65,8 +65,9 @@ B[I(26,CG,24)]=0;B[I(26,CG+1,24)]=0;
 const COL={1:[[93,163,59],[138,106,67]],2:[[138,106,67],[138,106,67]],3:[[140,140,140],[140,140,140]],4:[[176,138,85],[122,90,50]],5:[[63,138,44],[63,138,44]],6:[[190,150,125],[190,150,125]]};
 const F=[{n:[1,0,0],c:[[1,0,1],[1,0,0],[1,1,0],[1,1,1]],s:.8},{n:[-1,0,0],c:[[0,0,0],[0,0,1],[0,1,1],[0,1,0]],s:.8},{n:[0,1,0],c:[[0,1,1],[1,1,1],[1,1,0],[0,1,0]],s:1},{n:[0,-1,0],c:[[0,0,0],[1,0,0],[1,0,1],[0,0,1]],s:.5},{n:[0,0,1],c:[[0,0,1],[1,0,1],[1,1,1],[0,1,1]],s:.65},{n:[0,0,-1],c:[[1,0,0],[0,0,0],[0,1,0],[1,1,0]],s:.65}];
 const hash=(x,y,z)=>{let h=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(z,1274126177);h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967295};
-const renderer=new THREE.WebGLRenderer({canvas:$('c'),antialias:false});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const canvas=$('c');let renderer;try{renderer=new THREE.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'low-power'});renderer.setPixelRatio(1);renderer.setClearColor(0x87ceeb,1)}catch(err){console.error('WebGL initialization failed',err);document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;inset:0;z-index:99;background:#18253a;color:white;padding:24px;font:16px system-ui">O jogo 3D não conseguiu iniciar neste navegador. Atualize a página ou abra o link HTTPS no Chrome.<br><a style="color:#9bd4ff" href="https://kaike-source.github.io/mini-bloco-game/">Reabrir Mini Bloco</a></div>');throw err}
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('tst').textContent='O gráfico pausou; tentando recuperar…'});canvas.addEventListener('webglcontextrestored',()=>{try{build();resize();$('tst').textContent='Gráficos recuperados.'}catch(err){console.error(err);$('tst').textContent='Recarregue o jogo para restaurar os gráficos.'}});
+renderer.setPixelRatio(1);
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x87ceeb);scene.fog=new THREE.Fog(0x87ceeb,14,40);
 const cam=new THREE.PerspectiveCamera(70,1,.05,100);cam.rotation.order='YXZ';
 const mat=new THREE.MeshBasicMaterial({vertexColors:true});
@@ -83,7 +84,7 @@ if(mesh){scene.remove(mesh);mesh.geometry.dispose()}mesh=new THREE.Mesh(ge,mat);
 build();
 const sel=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01,1.01,1.01)),new THREE.LineBasicMaterial({color:0x000000}));sel.visible=false;scene.add(sel);
 const P={x:16.5,y:hs[16][16],z:16.5,vy:0,g:false,yaw:0,pitch:0};
-const hit=(px,py,pz)=>{for(let x=Math.floor(px-.3);x<=Math.floor(px+.3);x++)for(let y=Math.floor(py);y<=Math.floor(py+1.7);y++)for(let z=Math.floor(pz-.3);z<=Math.floor(pz+.3);z++)if(solid(x,y,z))return true;return false};
+const hit=(px,py,pz)=>{if(px<.3||pz<.3||px>W-.3||pz>D-.3)return true;for(let x=Math.floor(px-.3);x<=Math.floor(px+.3);x++)for(let y=Math.floor(py);y<=Math.floor(py+1.7);y++)for(let z=Math.floor(pz-.3);z<=Math.floor(pz+.3);z++)if(solid(x,y,z))return true;return false};
 const inv={4:0,3:0,2:0,6:0},tot={4:0,3:0,2:0,6:0},vil={4:0,3:0,2:0,6:0},have={},bag=Array(100).fill(null),equipped={pic:null,esp:null,mac:null,enx:null,arc:null},NM={4:'Madeira',3:'Pedra',2:'Terra',6:'Ferro'},BG={4:'#b08a55',3:'#8c8c8c',2:'#8a6a43',6:'#be967d'};let cur=4,mi=0,kills=0,princess=false,hp=100,maxHp=100,tj=0,orcsAwake=false,orcCount=10,spawnClock=0,dayTime=0,score=0,diamonds=0,missionPaid=Array(30).fill(false);let mpPeer=null,mpChannel=null,mpRole='',mpRemote=null,mpSyncAt=0,mpNextId=1,mpWorldParts=null,mpWorldExpected=0,activeHubPage='home';
 const TOOLS=[['pic','⛏️'],['esp','🗡️'],['mac','🪓'],['enx','🌾'],['arc','🏹']],TK={3:'pic',6:'pic',4:'mac',5:'mac',1:'enx',2:'enx'},HARD={1:.6,2:.5,3:2.5,4:1.5,5:.3,6:3.5},MULT=[1,2,3,5];
 const tier=k=>{if(k=='arc')return have.arc?1:0;const choice=equipped[k];if(choice&&have[choice])return choice.endsWith('F')?3:choice.endsWith('P')?2:1;return have[k+'F']?3:have[k+'P']?2:have[k+'M']?1:0};
@@ -150,7 +151,7 @@ if(bl&&o.vy==0&&!hit(g.position.x,g.position.y+1.05,g.position.z))o.vy=7}
 o.vy-=22*dt;const ny=g.position.y+o.vy*dt;if(hit(g.position.x,ny,g.position.z))o.vy=0;else g.position.y=ny;
 g.rotation.y=Math.atan2(dx,dz);o.b.material.color.setHex(o.fl>0?0xff3030:0x4a8f2f);
 if(d<1.4&&Math.abs(P.y-g.position.y)<1.5&&o.cd<=0){o.cd=1;dano(1)}})}
-function updateDayNight(dt){if(!$('ini').hidden)return;dayTime=(dayTime+dt)%1200;const angle=(dayTime/1200)*Math.PI*2-Math.PI/2,bright=(Math.cos(angle)+1)/2;const night=new THREE.Color(0x10182e),day=new THREE.Color(0x87ceeb);scene.background.copy(night).lerp(day,bright);scene.fog.color.copy(scene.background);mat.color.setRGB(.18+.82*bright,.2+.8*bright,.3+.7*bright);$('clock').textContent=(dayTime<600?'☀️ Dia ':'🌙 Noite ')+Math.floor(dayTime<600?dayTime/60:(dayTime-600)/60)+' / 10 min';const b=$('bsleep');const close=Math.hypot(P.x-bed.position.x,P.z-bed.position.z)<2.2;b.hidden=!close;}function dormir(){if(Math.hypot(P.x-bed.position.x,P.z-bed.position.z)>=2.2){msg('Chegue perto da cama para dormir.');return}hp=maxHp;dayTime=0;ui();salvar();msg('Você dormiu: corações restaurados e amanheceu!')};$('bsleep').onclick=dormir;
+function updateDayNight(dt){if(!$('ini').hidden)return;dayTime=(dayTime+dt)%1200;const angle=(dayTime/1200)*Math.PI*2-Math.PI/2,bright=(Math.cos(angle)+1)/2;const night=new THREE.Color(0x10182e),day=new THREE.Color(0x87ceeb);scene.background.copy(night).lerp(day,bright);scene.fog.color.copy(scene.background);mat.color.setRGB(.48+.52*bright,.5+.5*bright,.58+.42*bright);$('clock').textContent=(dayTime<600?'☀️ Dia ':'🌙 Noite ')+Math.floor(dayTime<600?dayTime/60:(dayTime-600)/60)+' / 10 min';const b=$('bsleep');const close=Math.hypot(P.x-bed.position.x,P.z-bed.position.z)<2.2;b.hidden=!close;}function dormir(){if(Math.hypot(P.x-bed.position.x,P.z-bed.position.z)>=2.2){msg('Chegue perto da cama para dormir.');return}hp=maxHp;dayTime=0;ui();salvar();msg('Você dormiu: corações restaurados e amanheceu!')};$('bsleep').onclick=dormir;
 function prinTick(){if(!princess&&kills>=10&&Math.hypot(P.x-26.5,P.z-26.5)<2.5){princess=true;pb.material.color.setHex(0xffd54a);msg('Você salvou a princesa! 👑');ui()}}
 function gameData(){let s='';for(let i=0;i<B.length;i++)s+=String.fromCharCode(B[i]);return {v:1,b:btoa(s),inv:{...inv},tot:{...tot},vil:{...vil},have:{...have},bag:bag.map(x=>x?{...x}:null),equipped:{...equipped},k:kills,pr:princess,x:P.x,y:P.y,z:P.z,yaw:P.yaw,pitch:P.pitch,hp,mh:maxHp,t:Math.floor(tj),oa:orcsAwake,oc:orcCount,sc:spawnClock,day:dayTime,score,diamonds,paid:missionPaid.slice()}}
 const resourceKeys=['4','3','2','6'],toolKeys=REC.map(r=>r[0]);
@@ -215,19 +216,19 @@ else if(lk&&t.identifier==lk.id){P.yaw-=(t.clientX-lk.x)*.0095;P.pitch=Math.max(
 const fim=e=>{for(const t of e.changedTouches){if(st&&t.identifier==st.id){st=null;jx=jy=0}if(lk&&t.identifier==lk.id)lk=null}};
 addEventListener('touchend',fim);addEventListener('touchcancel',fim);
 [['bc',colocar],['bp',()=>jump=true],['bm',menu]].forEach(([i,f])=>$(i).addEventListener('pointerdown',e=>{e.preventDefault();f()}));
-function resize(){renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
-addEventListener('resize',resize);resize();
+function resize(){const rect=canvas.getBoundingClientRect(),w=Math.max(1,Math.floor(rect.width||innerWidth)),h=Math.max(1,Math.floor(rect.height||innerHeight));renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+if(window.visualViewport)window.visualViewport.addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,120));addEventListener('resize',resize);resize();
 let last=performance.now();
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1e3);last=now;updateDayNight(dt);if(mpChannel&&mpChannel.readyState==='open'&&now-mpSyncAt>150){mpSyncAt=now;try{mpChannel.send(JSON.stringify({type:'state',x:P.x,y:P.y,z:P.z,yaw:P.yaw,pitch:P.pitch,hp,day:dayTime}))}catch(e){}}
 let fx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+jx,fz=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0)+jy;if(!$('ini').hidden){fx=0;fz=0}
 const l=Math.hypot(fx,fz);if(l>1){fx/=l;fz/=l}
 const s=Math.sin(P.yaw),c=Math.cos(P.yaw),vx=(fx*c+fz*s)*4.3,vz=(-fx*s+fz*c)*4.3;
-let nx=P.x+vx*dt,bl=false;if(!hit(nx,P.y,P.z))P.x=nx;else bl=true;
-let nz=P.z+vz*dt;if(!hit(P.x,P.y,nz))P.z=nz;else bl=true;
+let bl=false;const steps=Math.max(1,Math.ceil(Math.max(Math.abs(vx*dt),Math.abs(vz*dt))/.12));for(let i=0;i<steps;i++){const sx=vx*dt/steps,sz=vz*dt/steps,nx=P.x+sx;if(!hit(nx,P.y,P.z))P.x=nx;else bl=true;const nz=P.z+sz;if(!hit(P.x,P.y,nz))P.z=nz;else bl=true;}
 if(bl&&l>0&&P.g&&!hit(P.x+vx*.15,P.y+1.05,P.z+vz*.15))jump=true;
 if(jump&&P.g){P.vy=7.5}jump=false;P.vy-=22*dt;
-let ny=P.y+P.vy*dt;if(hit(P.x,ny,P.z)){if(P.vy<0)P.g=true;P.vy=0}else{P.y=ny;P.g=false}
-if(P.y<-10){P.x=16.5;P.z=16.5;P.y=HH;P.vy=0}
+const vyStep=P.vy*dt,stepsY=Math.max(1,Math.ceil(Math.abs(vyStep)/.10));let grounded=false;for(let i=0;i<stepsY;i++){const ny=P.y+vyStep/stepsY;if(hit(P.x,ny,P.z)){if(P.vy<0)grounded=true;P.vy=0;break}else{P.y=ny}}P.g=grounded;
+if(P.y<-1||!Number.isFinite(P.x+P.y+P.z)){P.x=16.5;P.z=16.5;P.y=topY(16,16);P.vy=0;P.g=false;msg('Você voltou ao ponto seguro.')}
+if(hit(P.x,P.y,P.z)){const surface=topY(Math.max(1,Math.min(30,P.x)),Math.max(1,Math.min(30,P.z)));P.y=surface;if(hit(P.x,P.y,P.z)){P.x=16.5;P.z=16.5;P.y=topY(16,16)}P.vy=0;P.g=true}
 cam.position.set(P.x,P.y+1.6,P.z);cam.rotation.set(P.pitch,P.yaw,0);
 ray();acao(dt);orcsTick(dt);prinTick();if(mpRemote){mpRemote.position.set(mpRemote.userData.x||0,(mpRemote.userData.y||0)+.7,mpRemote.userData.z||0);mpRemote.rotation.y=mpRemote.userData.yaw||0}sel.visible=!!tgt;if(tgt)sel.position.set(tgt.x+.5,tgt.y+.5,tgt.z+.5);
 renderer.render(scene,cam)}
